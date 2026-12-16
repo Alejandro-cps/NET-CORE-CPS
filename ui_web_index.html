@@ -1029,7 +1029,7 @@
                                 <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(239, 68, 68, 0.40)"
                                     stroke-width="2.5" />
                             </pattern>
-                            <!-- 5. PREVENTIVE DEEPSLEEP HATCH (Cyan/Turquoise #06b6d4) -->
+                            <!-- 5. PREVENTIVE RESET HATCH (Cyan/Turquoise #06b6d4) -->
                             <pattern id="preventiveHatch" width="16" height="16" patternTransform="rotate(-45 0 0)"
                                 patternUnits="userSpaceOnUse">
                                 <line x1="0" y1="0" x2="0" y2="16" stroke="rgba(6, 182, 212, 0.40)"
@@ -1275,7 +1275,9 @@
                     const isAwake = !!(nibble & 0x02);
                     const cycleCode = (nibble >> 2) & 0x03;
                     nodeBusyMap[sid] = isBusy;
-                    nodeStatusMap[sid] = isAwake ? "ONLINE" : "SLEEPING";
+                    const coordPrev = (window.gatewayCoordPreventiveSleep || {})[String(coordSid)];
+                    const inCoordPrev = !!(coordPrev && (coordPrev.until || 0) > (Date.now() / 1000));
+                    nodeStatusMap[sid] = isAwake ? "ONLINE" : (inCoordPrev ? "PREVENTIVE_RESET" : "SLEEPING");
                     nodeCycleMap[sid] = cycleCode;
                 }
 
@@ -1617,7 +1619,7 @@
                             if (stInfo) {
                                 if (stInfo.status === 'ONLINE') stIcon = '<span title="Online (Awake 1 + 32B)" style="color:#00e676;font-size:0.65rem;margin-left:4px">●</span>';
                                 else if (stInfo.status === 'SLEEPING') stIcon = '<span title="Sleeping (Standby 0 + 0B)" style="color:#818cf8;font-size:0.65rem;margin-left:4px">💤</span>';
-                                else if (stInfo.status === 'PREVENTIVE_DEEPSLEEP') stIcon = '<span title="Preventive DeepSleep (RAM Refresh)" style="color:#06b6d4;font-size:0.65rem;margin-left:4px">🛡️</span>';
+                                else if (stInfo.status === 'PREVENTIVE_RESET') stIcon = '<span title="Preventive Reset (RAM Refresh)" style="color:#06b6d4;font-size:0.65rem;margin-left:4px">🛡️</span>';
                                 else if (stInfo.status === 'TRANSITION') stIcon = '<span title="Transition (Handshake 0 + 32B)" style="color:#ffb703;font-size:0.65rem;margin-left:4px">⏳</span>';
                                 else if (stInfo.status === 'RECOVERING') stIcon = '<span title="Recovering (Route D in progress)" style="color:#f97316;font-size:0.65rem;margin-left:4px">🔄</span>';
                                 else if (stInfo.status === 'LOST') stIcon = '<span title="Lost Signal (Unreachable)" style="color:#ff2a5f;font-size:0.65rem;margin-left:4px">⚠️</span>';
@@ -1662,7 +1664,7 @@
                             if (stInfo) {
                                 if (stInfo.status === 'ONLINE') stIcon = '<span title="Online (Awake 1 + 32B)" style="color:#00e676;font-size:0.65rem;margin-left:4px">●</span>';
                                 else if (stInfo.status === 'SLEEPING') stIcon = '<span title="Sleeping (Standby 0 + 0B)" style="color:#818cf8;font-size:0.65rem;margin-left:4px">💤</span>';
-                                else if (stInfo.status === 'PREVENTIVE_DEEPSLEEP') stIcon = '<span title="Preventive DeepSleep (RAM Refresh)" style="color:#06b6d4;font-size:0.65rem;margin-left:4px">🛡️</span>';
+                                else if (stInfo.status === 'PREVENTIVE_RESET') stIcon = '<span title="Preventive Reset (RAM Refresh)" style="color:#06b6d4;font-size:0.65rem;margin-left:4px">🛡️</span>';
                                 else if (stInfo.status === 'TRANSITION') stIcon = '<span title="Transition (Handshake 0 + 32B)" style="color:#ffb703;font-size:0.65rem;margin-left:4px">⏳</span>';
                                 else if (stInfo.status === 'RECOVERING') stIcon = '<span title="Recovering (Route D in progress)" style="color:#f97316;font-size:0.65rem;margin-left:4px">🔄</span>';
                                 else if (stInfo.status === 'LOST') stIcon = '<span title="Lost Signal (Unreachable)" style="color:#ff2a5f;font-size:0.65rem;margin-left:4px">⚠️</span>';
@@ -1893,6 +1895,38 @@
                 }
             }
 
+            // Guard: Target node(s) must be ONLINE, IDLE, and FREE (not SLEEPING/RECOVERING/LOST/PREVENTIVE_RESET/BUSY)
+            let blockedNodeMsg = null;
+            for (const coordinator_sid of coordinator_sids) {
+                for (const node_sid of selection[coordinator_sid]) {
+                    const key = `${coordinator_sid}_${node_sid}`;
+                    const stInfo = window.nodeStateMap && window.nodeStateMap[key];
+                    if (!stInfo) {
+                        blockedNodeMsg = `C${coordinator_sid}-N${node_sid}: NO TELEMETRY`;
+                        break;
+                    }
+                    if (stInfo.status !== 'ONLINE') {
+                        blockedNodeMsg = `C${coordinator_sid}-N${node_sid}: ${stInfo.status}`;
+                        break;
+                    }
+                    if (stInfo.cycle_name && stInfo.cycle_name !== 'IDLE') {
+                        blockedNodeMsg = `C${coordinator_sid}-N${node_sid}: ${stInfo.cycle_name}`;
+                        break;
+                    }
+                    if (stInfo.is_busy) {
+                        blockedNodeMsg = `C${coordinator_sid}-N${node_sid}: BUSY`;
+                        break;
+                    }
+                }
+                if (blockedNodeMsg) break;
+            }
+            if (blockedNodeMsg) {
+                btn.disabled = true;
+                btn.textContent = `NODE NOT READY (${blockedNodeMsg})`;
+                el.innerHTML = '🎯 ' + parts.join(' | ') + ' (' + totalSel + ' node' + (totalSel > 1 ? 's' : '') + ') — <em style="color:#ff6b6b">⚠️ Node must be ONLINE, IDLE & FREE (' + blockedNodeMsg + ').</em>';
+                return;
+            }
+
             btn.disabled = false;
             let modeSuffix = "";
             if (modeControl === 1 && modeSleep === 1) modeSuffix = " (MANUAL ACT + SLEEP)";
@@ -2116,7 +2150,7 @@
                 return;
             }
 
-            // Guard: Strict limit of 2 orders per coordinator (1 working, 1 waiting in queue)
+            // Guard: Strict limit of 1 active order per coordinator
             const coordinator_sids = Object.keys(selection).map(Number).sort();
             const currentHistory = window._latestCmdHistory || [];
             for (const coordinator_sid of coordinator_sids) {
@@ -2126,11 +2160,20 @@
                     }
                     return getOrderCoordinatorSid(item) === coordinator_sid;
                 });
-                const waitingOrders = coordOrders.filter(isOrderWaiting);
-                const activeOrders = coordOrders.filter(isOrderActive);
-                if (waitingOrders.length >= 1 || (activeOrders.length + waitingOrders.length >= 2)) {
+                if (coordOrders.length >= 1) {
                     updateSummary();
                     return;
+                }
+            }
+
+            // Guard: Target node(s) must be ONLINE, IDLE, and FREE
+            for (const coordinator_sid of coordinator_sids) {
+                for (const node_sid of (selection[coordinator_sid] || [])) {
+                    const stInfo = window.nodeStateMap && window.nodeStateMap[`${coordinator_sid}_${node_sid}`];
+                    if (!stInfo || stInfo.status !== 'ONLINE' || (stInfo.cycle_name && stInfo.cycle_name !== 'IDLE') || stInfo.is_busy) {
+                        updateSummary();
+                        return;
+                    }
                 }
             }
 
@@ -2329,9 +2372,7 @@
                 get min() { return 0; },
                 get max() { return 100; },
                 get thresholds() {
-                    return [
-                        { val: sysCfg.SAFE_AIR_HUMIDITY, label: "VETO: " + sysCfg.SAFE_AIR_HUMIDITY + "%", color: "rgba(255,42,95,0.85)" }
-                    ];
+                    return [];
                 }
             },
             {
@@ -2770,7 +2811,7 @@
             const st = stInfo ? stInfo.status : null;
             const isBusy = stInfo ? stInfo.is_busy : false;
             let statusSuffix = '';
-            if (st === 'SLEEPING' || st === 'PREVENTIVE_DEEPSLEEP') {
+            if (st === 'SLEEPING' || st === 'PREVENTIVE_RESET') {
                 const sExp = (stInfo && stInfo.sleep_s_expected) || 300;
                 window.nodeSleepStart = window.nodeSleepStart || {};
                 const gwKey1 = `${activeCoordinatorSid}:${activeNodeSid}`;
@@ -2786,8 +2827,8 @@
                 const remM = Math.floor(remSec / 60);
                 const remS = remSec % 60;
                 const remStr = `${remM}m ${remS < 10 ? '0' : ''}${remS}s`;
-                if (st === 'PREVENTIVE_DEEPSLEEP') {
-                    statusSuffix = ` [🛡️ PREVENTIVE DEEPSLEEP (${remStr})]`;
+                if (st === 'PREVENTIVE_RESET') {
+                    statusSuffix = ' [🛡️ PREVENTIVE RESET]';
                 } else {
                     const cNm = (stInfo && stInfo.cycle_name) || 'AIR_TEMP';
                     statusSuffix = ` [💤 SLEEPING: ${cNm} (${remStr})]`;
@@ -2810,12 +2851,12 @@
             let intervals = sanitizeIntervals(window.nodeStateIntervals[key]);
             window.nodeSleepIntervals = window.nodeStateIntervals; // backward-compatibility alias
 
-            const isNonOnline = (st === 'SLEEPING' || st === 'PREVENTIVE_DEEPSLEEP' || st === 'TRANSITION' || st === 'RECOVERING' || st === 'LOST');
+            const isNonOnline = (st === 'SLEEPING' || st === 'PREVENTIVE_RESET' || st === 'TRANSITION' || st === 'RECOVERING' || st === 'LOST');
             const lastInterval = intervals.length > 0 ? intervals[intervals.length - 1] : null;
 
             if (isNonOnline) {
                 let startT = now;
-                if (st === 'SLEEPING' || st === 'PREVENTIVE_DEEPSLEEP') {
+                if (st === 'SLEEPING' || st === 'PREVENTIVE_RESET') {
                     const gwKey1 = `${activeCoordinatorSid}:${activeNodeSid}`;
                     const gwKey2 = `${activeCoordinatorSid}_${activeNodeSid}`;
                     const gwStart = (window.gatewayNodeSleepStart && (window.gatewayNodeSleepStart[gwKey1] || window.gatewayNodeSleepStart[gwKey2]));
@@ -2929,22 +2970,11 @@
                                 }
                             }
 
-                            if (inv.state === 'PREVENTIVE_DEEPSLEEP') {
+                            if (inv.state === 'PREVENTIVE_RESET') {
                                 hatchUrl = 'url(#preventiveHatch)';
                                 textColor = '#06b6d4';
                                 shortLabel = '🛡️';
-                                if (inv.end === null) {
-                                    const sExp = (stInfo && stInfo.sleep_s_expected) || 300;
-                                    const startT = (window.nodeSleepStart && window.nodeSleepStart[key]) || inv.start;
-                                    const elapsedSec = Math.max(0, (now - startT) / 1000);
-                                    const remSec = Math.max(0, Math.floor(sExp - elapsedSec));
-                                    const remM = Math.floor(remSec / 60);
-                                    const remS = remSec % 60;
-                                    fullLabel = `🛡️ PREVENTIVE DEEPSLEEP (${remM}m ${remS < 10 ? '0' : ''}${remS}s)`;
-                                } else {
-                                    const durM = Math.round((inv.end - inv.start) / 60000);
-                                    fullLabel = durM > 0 ? `🛡️ PREVENTIVE DEEPSLEEP (${durM}m)` : '🛡️ PREVENTIVE DEEPSLEEP';
-                                }
+                                fullLabel = '🛡️ PREVENTIVE RESET';
                             } else if (inv.state === 'TRANSITION') {
                                 hatchUrl = 'url(#transitionHatch)';
                                 textColor = '#facc15';
@@ -3325,7 +3355,6 @@
             // Local fallback synthesis from live telData if backend list empty
             if (alerts.length === 0 && telData && typeof telData === 'object') {
                 const voltMin = (sysCfg && sysCfg.INA_VOLT_MIN != null) ? Number(sysCfg.INA_VOLT_MIN) : null;
-                const safeHum = (sysCfg && sysCfg.SAFE_AIR_HUMIDITY != null) ? Number(sysCfg.SAFE_AIR_HUMIDITY) : null;
                 const safeOutdoorT = (sysCfg && sysCfg.SAFE_OUTDOOR_AIR_TEMP != null) ? Number(sysCfg.SAFE_OUTDOOR_AIR_TEMP) : null;
                 const safeSoilT = (sysCfg && sysCfg.SAFE_INDOOR_SOIL_TEMP != null) ? Number(sysCfg.SAFE_INDOOR_SOIL_TEMP) : null;
 
@@ -3348,13 +3377,6 @@
                                 title: "⚠️ LOW BATTERY",
                                 loc: loc,
                                 body: `Voltage: ${Number(n.pwr_v).toFixed(2)}V (< ${voltMin.toFixed(2)}V) • Status: Critical`
-                            });
-                        }
-                        if (safeHum != null && n.gas_rh != null && Number(n.gas_rh) >= safeHum) {
-                            alerts.push({
-                                title: "⚠️ VETO: BOTRYTIS",
-                                loc: loc,
-                                body: `Air Hum: ${Number(n.gas_rh).toFixed(1)}% (>= ${safeHum.toFixed(1)}%) • Irrigation: BLOCKED`
                             });
                         }
                         if (safeSoilT != null && n.soil_t != null && Number(n.soil_t) < safeSoilT) {
@@ -3442,6 +3464,10 @@
                         const xSleepHeader = resp.headers.get("X-Node-Sleep-Start");
                         if (xSleepHeader) {
                             try { window.gatewayNodeSleepStart = JSON.parse(xSleepHeader); } catch (e) { }
+                        }
+                        const xCoordPrevHeader = resp.headers.get("X-Coord-Preventive-Sleep");
+                        if (xCoordPrevHeader) {
+                            try { window.gatewayCoordPreventiveSleep = JSON.parse(xCoordPrevHeader); } catch (e) { }
                         }
                         let data = null;
                         let isEmpty = false;

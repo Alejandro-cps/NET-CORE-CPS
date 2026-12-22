@@ -1,0 +1,4 @@
+timestamp;coordinator_sid;node_sid;node_status;cycle_name;sleep_s_expected;soil_h;soil_t;soil_ec;soil_ph;ds_temp;co2;gas_t;gas_rh;pwr_v;pwr_ma;pwr_mw;pos_gate_motor_1;pos_gate_motor_2;gate_motor_on;valve_relay_on;coord_v;coord_ma;coord_mw;coord_sleep_s
+2026-12-22 00:00:02;1;1;ONLINE;IDLE;0,0;37,1;16,9;170,0;4,4;9,75;;;;4,12;104,0;430,0;88,86;88,92;0;0;4,16;52,0;216,7;0,0
+2026-12-22 00:00:04;1;1;PREVENTIVE_RESET;PREVENTIVE_RESET;0,0;;;;;;;;;;;;;;;;4,17;34,1;141,9;0,0
+2026-12-22 00:00:07;1;1;PREVENTIVE_RESET;PREVENTIVE_RESET;0,0;;;;;;;;;;;;;;;;4,17;34,1;141,9;0,0

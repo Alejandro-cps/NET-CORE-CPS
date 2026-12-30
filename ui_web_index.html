@@ -1346,13 +1346,15 @@
 
                 for (let sid = 1; sid <= regCount; sid++) {
                     const cycleC = nodeCycleMap[sid] || 0;
-                    const nStatus = nodeStatusMap[sid] || (nodes[sid] ? nodes[sid].status : "ONLINE");
-                    let cName = "AIR_TEMP";
-                    let sExp = (sysCfg && sysCfg.SETPOINT_SLEEP_INDOOR_AIR_TEMP) || 300;
+                    const nStatus = nodeStatusMap[sid] || (nodes[sid] ? nodes[sid].status : "LOST");
+                    let cName = nStatus;
+                    let sExp = 0;
                     if (nStatus === "ONLINE") {
                         cName = "IDLE";
                         sExp = 0;
-                    } else {
+                    } else if (nStatus === "SLEEPING") {
+                        cName = "AIR_TEMP";
+                        sExp = (sysCfg && sysCfg.SETPOINT_SLEEP_INDOOR_AIR_TEMP) || 300;
                         if (cycleC === 1) {
                             cName = "SOIL_HUM";
                             sExp = (sysCfg && sysCfg.SETPOINT_SLEEP_SOIL_HUM) || 300;
@@ -1367,15 +1369,15 @@
 
                     if (!nodes[sid]) {
                         nodes[sid] = {
-                            status: nodeStatusMap[sid] || "SLEEPING",
+                            status: nStatus,
                             is_busy: !!nodeBusyMap[sid],
                             has_uplink: false,
                             cycle_code: cycleC,
                             cycle_name: cName,
                             sleep_s_expected: sExp,
-                            valve_relay_on: (cycleC === 1),
-                            pos_gate_motor_1: (cycleC === 0 ? 0.0 : 90.0),
-                            pos_gate_motor_2: (cycleC === 0 ? 0.0 : 90.0)
+                            valve_relay_on: null,
+                            pos_gate_motor_1: null,
+                            pos_gate_motor_2: null
                         };
                     } else {
                         nodes[sid].cycle_code = cycleC;
@@ -3621,7 +3623,7 @@
                                 const node_sid = parseInt(node_sid_str);
                                 const key = coordinator_sid + '_' + node_sid;
                                 const prev = window.nodeStateMap[key];
-                                const currentStatus = nodeData.status || (nodeData.has_uplink ? "ONLINE" : "SLEEPING");
+                                const currentStatus = nodeData.status || (nodeData.has_uplink ? "ONLINE" : "LOST");
                                 const currentBusy = !!nodeData.is_busy;
 
                                 if (!prev || prev.status !== currentStatus || prev.is_busy !== currentBusy) {
